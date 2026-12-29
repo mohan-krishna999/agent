@@ -2,6 +2,7 @@ import streamlit as st
 from langchain.agents import create_agent
 from langchain_ollama import ChatOllama
 from langchain.tools import tool
+import sympy as sp
 
 # Page design
 st.set_page_config(
@@ -22,13 +23,59 @@ def multiply_numbers(a: int, b: int) -> int:
     """Multiply two integers."""
     return a * b
 
+@tool
+def subtract_numbers(a: int, b: int) -> int:
+    """Subtract b from a."""
+    return a - b
+
+
+@tool
+def divide_numbers(a: int, b: int) -> str:
+    """Divide a by b."""
+    if b == 0:
+        return "Division by zero is undefined."
+    return str(sp.Rational(a, b))
+
+
+@tool
+def power_number(base: int, exponent: int) -> str:
+    """Calculate an integer raised to a power."""
+    if abs(exponent) > 100 or abs(base) > 10**10:
+        return "Numbers are too large for this tool."
+    if base == 0 and exponent <= 0:
+        return "This power is undefined."
+    return str(sp.Integer(base) ** exponent)
+
+
+@tool
+def solve_equation(a: int, b: int, c: int) -> str:
+    """Solve a*x**2 + b*x + c = 0 for x."""
+    x = sp.symbols("x")
+    if a == b == c == 0:
+        return "Every value of x is a solution."
+    return str(sp.solve(a*x**2 + b*x + c, x))
+
+
+@tool
+def differentiate(a: int, b: int, c: int) -> str:
+    """Differentiate a*x**2 + b*x + c with respect to x."""
+    x = sp.symbols("x")
+    return str(sp.diff(a*x**2 + b*x + c, x))
+
+
+@tool
+def integrate(a: int, b: int, c: int) -> str:
+    """Integrate a*x**2 + b*x + c with respect to x."""
+    x = sp.symbols("x")
+    return f"{sp.integrate(a*x**2 + b*x + c, x)} + C"
 
 # AI brain
 model = ChatOllama(
     model="llama3.2",
-    temperature=0
+    temperature=0,
+    keep_alive="10m",
+    num_predict=64
 )
-
 agent = create_agent(
     model=model,
     tools=[add_numbers, multiply_numbers],
@@ -40,7 +87,7 @@ with st.sidebar:
     st.title("🤖 My AI Agent")
     st.caption("Local model: Llama 3.2")
 
-    if st.button("➕ New Chat", use_container_width=True):
+    if st.button("➕ New Chat", width="stretch"):
         st.session_state.messages = []
         st.rerun()
 
@@ -52,8 +99,15 @@ if "messages" not in st.session_state:
 st.title("My AI Assistant")
 st.caption("Powered by Ollama and LangChain")
 
+def aligned_message(role):
+    if role == "user":
+        _, right = st.columns([2, 3])
+        return right.chat_message(role)
+    else:
+        left, _ = st.columns([3, 2])
+        return left.chat_message(role)
 for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
+    with aligned_message(message["role"]):
         st.markdown(message["content"])
 
 # Message input
@@ -64,16 +118,13 @@ if prompt := st.chat_input("Message your agent..."):
         "content": prompt
     })
 
-    with st.chat_message("user"):
+    with aligned_message("user"):
         st.markdown(prompt)
 
-    with st.chat_message("assistant"):
+    with aligned_message("assistant"):
         try:
             with st.spinner("Thinking..."):
-                result = agent.invoke({
-                    "messages": st.session_state.messages
-                })
-
+                result = agent.invoke({"messages": st.session_state.messages})
                 reply = result["messages"][-1].content
 
             st.markdown(reply)
@@ -84,4 +135,7 @@ if prompt := st.chat_input("Message your agent..."):
             })
 
         except Exception as e:
-            st.error(f"Agent error: {e}")
+            st.error(str(e))
+            if getattr(e, "body", None):
+                st.json(e.body)
+
